@@ -1,59 +1,41 @@
-# Welcome to Secure Code Game Season-1/Level-5!
-
-# This is the last level of our first season, good luck!
-
-import binascii
-import random
-import secrets
+"""Password hashing and token generation using operating-system randomness."""
 import hashlib
+import hmac
 import os
-import bcrypt
+import secrets
 
 class Random_generator:
+    def generate_token(self, length=8, alphabet="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+        if length < 1 or not alphabet:
+            raise ValueError("Invalid token parameters")
+        return "".join(secrets.choice(alphabet) for _ in range(length))
 
-    # generates a random token
-    def generate_token(self, length=8, alphabet=(
-    '0123456789'
-    'abcdefghijklmnopqrstuvwxyz'
-    'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-    )):
-        return ''.join(random.choice(alphabet) for _ in range(length))
-
-    # generates salt
     def generate_salt(self, rounds=12):
-        salt = ''.join(str(random.randint(0, 9)) for _ in range(21)) + '.'
-        return f'$2b${rounds}${salt}'.encode()
+        return secrets.token_bytes(16)
 
 class SHA256_hasher:
-
-    # produces the password hash by combining password + salt because hashing
     def password_hash(self, password, salt):
-        password = binascii.hexlify(hashlib.sha256(password.encode()).digest())
-        password_hash = bcrypt.hashpw(password, salt)
-        return password_hash.decode('ascii')
-
-    # verifies that the hashed password reverses to the plain text version on verification
-    def password_verification(self, password, password_hash):
-        password = binascii.hexlify(hashlib.sha256(password.encode()).digest())
-        password_hash = password_hash.encode('ascii')
-        return bcrypt.checkpw(password, password_hash)
-
-class MD5_hasher:
-
-    # same as above but using a different algorithm to hash which is MD5
-    def password_hash(self, password):
-        return hashlib.md5(password.encode()).hexdigest()
+        if not isinstance(salt, bytes) or len(salt) < 16:
+            raise ValueError("Invalid salt")
+        digest = hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1)
+        return "scrypt$" + salt.hex() + "$" + digest.hex()
 
     def password_verification(self, password, password_hash):
-        password = self.password_hash(password)
-        return secrets.compare_digest(password.encode(), password_hash.encode())
+        try:
+            algorithm, salt, digest = password_hash.split("$")
+            if algorithm != "scrypt":
+                return False
+            expected = self.password_hash(password, bytes.fromhex(salt))
+            return hmac.compare_digest(expected, password_hash)
+        except (ValueError, TypeError):
+            return False
 
-# a collection of sensitive secrets necessary for the software to operate
-PRIVATE_KEY = os.environ.get('PRIVATE_KEY')
-PUBLIC_KEY = os.environ.get('PUBLIC_KEY')
-SECRET_KEY = 'TjWnZr4u7x!A%D*G-KaPdSgVkXp2s5v8'
-PASSWORD_HASHER = 'MD5_hasher'
+class MD5_hasher(SHA256_hasher):
+    """Compatibility interface using the current password hashing scheme."""
+    def password_hash(self, password, salt=None):
+        return super().password_hash(password, salt if salt is not None else secrets.token_bytes(16))
 
-
-# Contribute new levels to the game in 3 simple steps!
-# Read our Contribution Guideline at github.com/skills/secure-code-game/blob/main/CONTRIBUTING.md
+PRIVATE_KEY = os.environ.get("PRIVATE_KEY")
+PUBLIC_KEY = os.environ.get("PUBLIC_KEY")
+SECRET_KEY = os.environ.get("SECRET_KEY")
+PASSWORD_HASHER = "SHA256_hasher"
